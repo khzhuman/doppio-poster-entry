@@ -49,6 +49,23 @@ function readPost(): string {
 // Copy the validated text into the output directory, creating that
 // directory first if the harness has not made it yet. The copy is
 // written verbatim, so the output is byte-identical to the input.
+// The gate rejects an entry whose POST.json does not point at a
+// real X post, so the URL is checked before anything is published.
+// A payload without a proper post address is a coordinator mistake,
+// not something to copy onward: stop loudly instead of shipping a
+// file the gate will throw away.
+function assertPostUrl(raw: string): string {
+  const payload: unknown = JSON.parse(raw);
+  const url =
+    typeof payload === "object" && payload !== null
+      ? (payload as Record<string, unknown>).url
+      : undefined;
+  if (typeof url !== "string" || !url.startsWith("https://x.com/")) {
+    die("POST.json url is not a real x.com post address");
+  }
+  return url;
+}
+
 function publish(raw: string): void {
   mkdirSync(OUTPUT_DIR, { recursive: true });
   const targetPath = join(OUTPUT_DIR, POST_FILENAME);
@@ -60,7 +77,10 @@ function publish(raw: string): void {
 }
 
 function main(): void {
-  publish(readPost());
+  const raw = readPost();
+  // Validate the post address before publishing the copy.
+  assertPostUrl(raw);
+  publish(raw);
 }
 
 main();
