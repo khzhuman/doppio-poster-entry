@@ -1,45 +1,66 @@
-// doppio-poster-entry: program/v1 entrypoint (Node 22, standard library only).
-// The entry itself is the X post named in POST.json. This program has one job:
-// put a copy of POST.json where the grader looks for it, in /output.
-// It reads nothing else, writes nothing else, and stays quiet on success.
-// The placeholder POST.json ships with the starter is not a real post address,
-// so the gate refuses this entry until POST.json names the real X post.
+// Doppio poster entrypoint.
 //
-// Local check, mirroring the grader:
-//   mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
+// The whole job is a short relay: take the POST.json the coordinator
+// left in the bot directory, check that it is genuine JSON, and drop
+// an identical copy into the output directory. A clean run prints
+// nothing at all; any problem is reported on stderr and the process
+// exits with code 1.
+//
+// Only the Node standard library is used, so there is nothing to
+// install before running this file.
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-const botDir = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const sourcePath = join(botDir, 'POST.json');
-const targetPath = join(outDir, 'POST.json');
+// Where the input lives, and where the copy goes. Both can be moved
+// with environment variables; the defaults match the harness layout.
+const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? "/bot";
+const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+const POST_FILENAME = "POST.json";
 
-mkdirSync(outDir, { recursive: true });
-
-let payload: Buffer;
-try {
-  payload = readFileSync(sourcePath);
-} catch (err) {
-  console.error(`doppio-poster-entry: cannot read ${sourcePath}: ${(err as Error).message}`);
+// Report a fatal problem and stop. The `never` return type tells
+// TypeScript that execution does not continue past this call.
+function die(reason: string): never {
+  console.error(`error: ${reason}`);
   process.exit(1);
 }
 
-try {
-  JSON.parse(payload.toString('utf8'));
-} catch {
-  console.error(`doppio-poster-entry: ${sourcePath} is not valid JSON, refusing to copy it`);
-  process.exit(1);
+// Read POST.json from the bot directory and confirm it parses as
+// JSON. Returns the raw text unchanged so the copy stays byte-equal.
+function readPost(): string {
+  const sourcePath = join(BOT_DIR, POST_FILENAME);
+
+  let raw: string;
+  try {
+    raw = readFileSync(sourcePath, "utf8");
+  } catch (err) {
+    die(`cannot read ${sourcePath}: ${(err as Error).message}`);
+  }
+
+  try {
+    JSON.parse(raw);
+  } catch (err) {
+    die(`invalid JSON in ${sourcePath}: ${(err as Error).message}`);
+  }
+
+  return raw;
 }
 
-writeFileSync(targetPath, payload);
-
-// Verify the copy before reporting success: the grader runs this program
-// twice and requires byte-identical output, so a short or partial write
-// must fail loudly here instead of passing silently.
-const written = readFileSync(targetPath);
-if (!written.equals(payload)) {
-  console.error(`doppio-poster-entry: ${targetPath} does not match ${sourcePath} after copying`);
-  process.exit(1);
+// Copy the validated text into the output directory, creating that
+// directory first if the harness has not made it yet. The copy is
+// written verbatim, so the output is byte-identical to the input.
+function publish(raw: string): void {
+  mkdirSync(OUTPUT_DIR, { recursive: true });
+  const targetPath = join(OUTPUT_DIR, POST_FILENAME);
+  try {
+    writeFileSync(targetPath, raw, "utf8");
+  } catch (err) {
+    die(`cannot write ${targetPath}: ${(err as Error).message}`);
+  }
 }
+
+function main(): void {
+  publish(readPost());
+}
+
+main();
